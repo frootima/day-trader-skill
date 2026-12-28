@@ -19,6 +19,7 @@ import tempfile
 import unittest
 import urllib.error
 from contextlib import redirect_stdout, redirect_stderr
+from unittest.mock import patch
 
 from _load import load, FIX, ROOT
 
@@ -348,10 +349,13 @@ class Network(unittest.TestCase):
         self.assertEqual(self.sleeps, [])
         self.assertIn("query1", self.calls[1])
 
+    # Keep the fixture session inside the chart retention window.
+    @patch.object(entry, "utc_now", lambda: datetime.datetime(2026, 10, 19, 14, 15))
     def test_still_busy_is_one_plain_error(self):
         self.answers(429, 429, 429, 429)
         code, out, err = run(["check", "TSLA", "--now", "2026-10-19 10:15"])
         self.assertEqual(code, 1)
+        self.assertEqual(len(self.calls), 4)
         self.assertIn("HTTP 429", err)
         self.assertNotIn("Traceback", err)
 

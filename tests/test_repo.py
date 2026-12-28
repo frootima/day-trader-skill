@@ -24,9 +24,14 @@ def frontmatter(path):
     return (m.group(1) if m else ""), text
 
 
+def is_runtime_dir(base, name):
+    # The CLI writes local watchlists and trading state under ROOT/trader/.
+    return base == ROOT and name == "trader" and os.path.isdir(os.path.join(base, name))
+
+
 def every_text_file():
     for base, dirs, files in os.walk(ROOT):
-        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
+        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__") and not is_runtime_dir(base, d)]
         for f in files:
             if f.endswith((".md", ".py", ".json", ".csv", ".txt", ".xml")) or f == "LICENSE":
                 yield os.path.join(base, f)
@@ -39,7 +44,7 @@ class Repo(unittest.TestCase):
         self.assertEqual(found, sorted(SKILLS))
 
     def test_root_matches_the_reel(self):
-        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git"))
+        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git") and not is_runtime_dir(ROOT, d))
         self.assertEqual(root, sorted([".claude-plugin", "LICENSE", "README.md", "tests"] + SKILLS))
 
     def test_frontmatter_name_and_description(self):
