@@ -1,5 +1,7 @@
 # The Day Trader skill
 
+See [PaperLab](paperlab/README.md) for an optional Python 3.12 simulator, walk-forward models, local scheduler, API and dashboard. The original 11 skills below remain standalone.
+
 11 Claude skills for day trading: scan thousands of charts, track breaking news, time every entry and exit, and replay every outcome before you risk a dollar.
 
 Free, MIT, no signup, no API key. The tools are plain Python that read free
