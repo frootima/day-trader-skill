@@ -1,0 +1,14 @@
+numpy>=1.26,<3
+pandas>=2.2,<3
+exchange-calendars>=4.6,<5
+scikit-learn>=1.5,<2
+lightgbm>=4.5,<5
+xgboost-cpu>=3.0,<4; platform_machine=="x86_64" and sys_platform=="linux"
+xgboost>=3.0,<4; platform_machine!="x86_64" or sys_platform!="linux"
+APScheduler>=3.10,<4
+websockets>=15,<17
+httpx[socks]>=0.27,<1
+streamlit>=1.41,<2
+fastapi>=0.115,<1
+uvicorn>=0.32,<1
+pytest>=8,<10
