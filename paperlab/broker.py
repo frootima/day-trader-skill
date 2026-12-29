@@ -1,5 +1,6 @@
-"""Explicit per-ticket approval. No scheduled submission, live URL or live-key mode."""
+"""Manual and opt-in scheduled brackets for Alpaca paper accounts only."""
 
+import os
 import hashlib
 import json
 
@@ -102,6 +103,44 @@ def approve(db, tid, confirm=input):
         != "PAPER " + ident
     ):
         raise ValueError("cancelled")
+    return _submit(db, tid, order)
+
+
+def automatic():
+    return os.getenv("PAPERLAB_AUTO") == "alpaca-paper"
+
+
+def scheduled(db, after_id):
+    """Select only a reviewed long opened by this cycle, never a backlog."""
+    if not automatic():
+        return "disabled"
+    credentials()
+    now = pd.Timestamp.now(tz=NY)
+    day = str(now.date())
+    if (HOME / "STOP").exists() or rows(
+        db, "SELECT 1 FROM events WHERE kind='forward' AND message='halt' AND time LIKE ?",
+        day + "%"
+    ):
+        return "halted"
+    if rows(db, "SELECT 1 FROM submissions WHERE status='pending reconciliation'"):
+        return "reconciliation required"
+    eligible = rows(db, """
+        SELECT t.id FROM trades t JOIN decisions d
+        ON d.book=t.book AND d.time=t.opened AND d.symbol=t.symbol
+        AND d.strategy=t.strategy AND d.side=t.side
+        WHERE t.id>? AND t.book='forward' AND t.side=1 AND t.closed IS NULL
+        AND d.reason='accepted' AND d.prob BETWEEN 0.4 AND 1
+        AND d.review BETWEEN 0.35 AND 1 AND t.opened=?
+        ORDER BY d.score DESC,t.id LIMIT 1
+    """, after_id, now.floor("5min").isoformat())
+    if not eligible:
+        return "no fresh reviewed long"
+    tid = eligible[0]["id"]
+    return _submit(db, tid, ticket(db, tid, now), day)
+
+
+def _submit(db, tid, order, auto_day=None):
+    ident = order["client_order_id"]
     a = request("account")
     cost = float(order["limit_price"]) * int(order["qty"])
     if (
@@ -119,14 +158,24 @@ def approve(db, tid, confirm=input):
         or request("orders?status=open")
     ):
         raise ValueError("requires open market and flat paper account")
-    if ticket(db, tid, now()) != order:
+    if ticket(db, tid, pd.Timestamp.now(tz=NY)) != order:
         raise ValueError("ticket changed")
     with db:
+        db.execute("BEGIN IMMEDIATE")
+        if rows(db, "SELECT 1 FROM submissions WHERE status='pending reconciliation'"):
+            raise ValueError("reconciliation required")
+        if auto_day:
+            db.execute("CREATE TABLE IF NOT EXISTS auto_days(day TEXT PRIMARY KEY, ticket TEXT)")
+            if rows(db, "SELECT 1 FROM auto_days WHERE day=?", auto_day):
+                return "daily automatic limit"
+            db.execute("INSERT INTO auto_days VALUES(?,?)", (auto_day, ident))
         db.execute(
             "INSERT INTO submissions VALUES(?,'pending reconciliation')", (ident,)
         )
     if (HOME / "STOP").exists():
         raise ValueError("halted")
+    if ticket(db, tid, pd.Timestamp.now(tz=NY)) != order:
+        raise ValueError("expired during reservation")
     result = request("orders", order)
     with db:
         db.execute(

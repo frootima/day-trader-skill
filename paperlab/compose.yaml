@@ -8,6 +8,11 @@ x-lab: &base
 services:
   scheduler:
     <<: *base
+    environment:
+      - PAPERLAB_AUTO
+      - ALPACA_API_KEY
+      - ALPACA_SECRET_KEY
+      - ALPACA_PAPER_TRADE
   api:
     <<: *base
     command: uvicorn api:app --host 0.0.0.0 --port 8000

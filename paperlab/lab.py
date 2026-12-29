@@ -57,6 +57,9 @@ def demo(db):
 def schedule():
     from apscheduler.schedulers.blocking import BlockingScheduler
 
+    if broker.automatic():
+        broker.credentials()
+        print("Alpaca paper auto mode enabled, max one attempt per session", flush=True)
     s = BlockingScheduler(
         timezone=NY,
         job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 45},
@@ -73,7 +76,12 @@ def schedule():
             elif name == "news":
                 data = headlines(db, watch(now))
             elif name == "tick":
+                before = db.execute("SELECT coalesce(max(id),0) FROM trades").fetchone()[0]
                 data = tick(db)
+                if broker.automatic() and isinstance(data, list):
+                    result = broker.scheduled(db, before)
+                    event(db, "paper submission", json.dumps(result))
+                    data = {"simulation": data, "paper": result}
             else:
                 data = [
                     report(db, b, 7 if name == "weekly" else 1)

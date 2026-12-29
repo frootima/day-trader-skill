@@ -299,3 +299,55 @@ def test_scheduler(monkeypatch):
     )
     lab.schedule()
     assert set(seen) == {"tick", "news", "universe", "daily", "weekly"}
+
+
+@pytest.mark.parametrize("case", ["success", "timeout", "loss", "occupied", "halt", "cold", "old", "closed"])
+def test_auto_paper(db, monkeypatch, tmp_path, case):
+    now = pd.Timestamp("2026-10-19 10:15:40", tz=NY)
+    monkeypatch.setattr(broker.pd.Timestamp, "now", lambda tz: now)
+    monkeypatch.delenv("PAPERLAB_AUTO", raising=False)
+    assert broker.scheduled(db, 0) == "disabled"
+    monkeypatch.setenv("PAPERLAB_AUTO", "alpaca-paper")
+    monkeypatch.setenv("ALPACA_API_KEY", "PK-test")
+    monkeypatch.setenv("ALPACA_SECRET_KEY", "dummy")
+    monkeypatch.setenv("ALPACA_PAPER_TRADE", "true")
+    ts = now.floor("5min").isoformat()
+    db.execute("""INSERT INTO trades(book,symbol,strategy,side,entry,qty,stop,target,opened)
+        VALUES('forward','TSLA','orb',1,100,10,99,102,?)""", (ts,))
+    db.execute("""INSERT INTO decisions(book,symbol,strategy,side,time,prob,review,reason)
+        VALUES('forward','TSLA','orb',1,?,0.7,?,'accepted')""",
+        (ts, None if case == "cold" else 0.6))
+    db.commit()
+    sent = []
+
+    def mock(path, payload=None):
+        if payload:
+            sent.append(payload)
+            if case == "timeout":
+                raise TimeoutError()
+            return {"status": "new"}
+        return {
+            "account": dict(status="ACTIVE", trading_blocked=False, cash=5000,
+                            equity=4800 if case == "loss" else 5000, last_equity=5000),
+            "clock": {"is_open": case != "closed"},
+            "positions": [1] if case == "occupied" else [],
+            "orders?status=open": [],
+        }[path]
+
+    monkeypatch.setattr(broker, "request", mock)
+    if case == "halt":
+        (tmp_path / "STOP").touch()
+    if case == "timeout":
+        with pytest.raises(TimeoutError):
+            broker.scheduled(db, 0)
+        assert broker.scheduled(db, 0) == "reconciliation required"
+    elif case == "success":
+        assert broker.scheduled(db, 0)["status"] == "new"
+        assert broker.scheduled(db, 0) == "daily automatic limit"
+        assert sent[0]["side"] == "buy" and sent[0]["order_class"] == "bracket"
+    elif case in ("loss", "occupied", "closed"):
+        with pytest.raises(ValueError):
+            broker.scheduled(db, 0)
+    else:
+        broker.scheduled(db, int(case == "old"))
+    assert len(sent) == int(case in ("timeout", "success"))
