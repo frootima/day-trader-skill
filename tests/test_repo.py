@@ -45,7 +45,7 @@ class Repo(unittest.TestCase):
 
     def test_root_matches_the_reel(self):
         root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git") and not is_runtime_dir(ROOT, d))
-        self.assertEqual(root, sorted([".claude-plugin", "LICENSE", "README.md", "tests"] + SKILLS))
+        self.assertEqual(root, sorted([".claude-plugin", "LICENSE", "README.md", "tests", "paperlab"] + SKILLS))
 
     def test_frontmatter_name_and_description(self):
         for s in SKILLS:
